@@ -436,12 +436,12 @@ func (page *DefaultResourceBase) LoadFrom(res *Resource) error {
 
 var DefaultFormats []*frontmatter.Format = []*frontmatter.Format{
 	// YAML.
-	&frontmatter.Format{"---", "---", yaml.Unmarshal, false, false},
-	&frontmatter.Format{"---yaml", "---", yaml.Unmarshal, false, false},
+	&frontmatter.Format{Start: "---", End: "---", Unmarshal: yaml.Unmarshal},
+	&frontmatter.Format{Start: "---yaml", End: "---", Unmarshal: yaml.Unmarshal},
 	// TOML.
-	&frontmatter.Format{"+++", "+++", toml.Unmarshal, false, false},
-	&frontmatter.Format{"---toml", "---", toml.Unmarshal, false, false},
+	&frontmatter.Format{Start: "+++", End: "+++", Unmarshal: toml.Unmarshal},
+	&frontmatter.Format{Start: "---toml", End: "---", Unmarshal: toml.Unmarshal},
 	// JSON.
-	&frontmatter.Format{";;;", ";;;", json.Unmarshal, false, false},
-	&frontmatter.Format{"---json", "---", json.Unmarshal, false, false},
+	&frontmatter.Format{Start: ";;;", End: ";;;", Unmarshal: json.Unmarshal},
+	&frontmatter.Format{Start: "---json", End: "---", Unmarshal: json.Unmarshal},
 }
