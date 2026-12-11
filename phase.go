@@ -163,7 +163,7 @@ const (
 // AssetMapping describes how to handle a single co-located asset.
 type AssetMapping struct {
 	Source *Resource
-	Dest   string      // Path relative to output directory
+	Dest   string // Path relative to output directory
 	Action AssetAction
 }
 
