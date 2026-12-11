@@ -187,4 +187,10 @@ Discover → Transform → Generate → Finalize
 
 Contributions are welcome! Please open an issue or submit a pull request.
 
+CI lives in `scripts/ci.sh`. `make ci` runs every group, and `make ci-build` runs the one group:
+the workflows check, `go get .`, `go build -v ./...` and `go test`. The Go workflow only sets up
+Go and runs `make ci-build` (panyam/ci-actions local-ci), and `scripts/local-ci check-workflows`
+fails if it runs anything else. `make hooks` installs the pre-push hook, which runs
+`make prepush` (`go vet ./...`) while CI runs on GitHub.
+
 This project is licensed under the [MIT License](LICENSE).
