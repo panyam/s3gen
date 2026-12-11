@@ -1,8 +1,15 @@
 name: Go
 on: [push]
 
+permissions:
+  contents: read
+
+# The job sets up Go and runs one `make ci-build` from scripts/ci.sh. `make ci` runs the same
+# commands on a laptop (panyam/ci-actions local-ci), and `scripts/local-ci check-workflows` fails
+# if a step here runs anything else. The job skips when the repo's CI_MODE variable is local.
 jobs:
   build:
+    if: vars.CI_MODE != 'local' || github.event.pull_request.head.repo.fork
     runs-on:
       - ubuntu-latest
     steps:
@@ -11,9 +18,6 @@ jobs:
         uses: actions/setup-go@v4
         with:
           go-version-file: go.mod
-      - name: Install dependencies
-        run: go get .
-      - name: Build
-        run: go build -v ./...
-      - name: Test with the Go CLI
-        run: go test
+      # go get ., go build -v ./... and go test (scripts/ci.sh).
+      - name: Build and test
+        run: make ci-build

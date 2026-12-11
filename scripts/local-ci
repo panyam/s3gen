@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# panyam/ci-actions's local-ci, pinned for this repo (https://github.com/panyam/ci-actions/blob/main/local-ci/MIGRATING.md).
+# Copy this file to scripts/local-ci. `scripts/local-ci <command> [args]` fetches ci-actions at
+# `rev` into ~/.cache once, then runs local-ci/<command>: pre-push, local-ci.sh, ci-mode.sh,
+# check-workflows.sh, parity.sh, install-hook.sh, unchecked.sh, minutes.sh, serve.sh or pr.sh (the .sh is optional). Bump `rev` to move this repo to a newer ci-actions.
+# LOCAL_CI_HOME=<a ci-actions checkout> runs that checkout instead, for testing local-ci itself.
+set -euo pipefail
+rev=2bcb574a4dea8f4dc1c98d539966a090a461e0ca
+
+cmd=${1:-}
+case "$cmd" in
+  pre-push) ;;
+  local-ci | ci-mode | check-workflows | parity | install-hook | unchecked | minutes | serve | pr) cmd=$cmd.sh ;;
+  local-ci.sh | ci-mode.sh | check-workflows.sh | parity.sh | install-hook.sh | unchecked.sh | minutes.sh | serve.sh | pr.sh) ;;
+  *) echo "usage: $0 pre-push|local-ci|ci-mode|check-workflows|parity|install-hook|unchecked|minutes|serve|pr [args]" >&2; exit 2 ;;
+esac
+shift
+
+home=${LOCAL_CI_HOME:-}
+if [ -z "$home" ]; then
+  home="${XDG_CACHE_HOME:-$HOME/.cache}/ci-actions/$rev"
+  if [ ! -x "$home/local-ci/$cmd" ]; then
+    mkdir -p "$home"
+    curl -fsSL "https://github.com/panyam/ci-actions/archive/$rev.tar.gz" | tar xz --strip-components 1 -C "$home"
+  fi
+fi
+exec "$home/local-ci/$cmd" "$@"
