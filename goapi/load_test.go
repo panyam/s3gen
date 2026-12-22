@@ -28,8 +28,11 @@ func TestLoadWalksLibraryPackages(t *testing.T) {
 	if got := ix.Imports["widget"]; got != "github.com/acme/widget" {
 		t.Fatalf(`Imports["widget"] = %q, want the external import path`, got)
 	}
-	if _, ok := ix.Imports["errors"]; ok {
-		t.Fatal("the standard library should not be in Imports")
+	if got := ix.Imports["errors"]; got != "errors" {
+		t.Fatalf(`Imports["errors"] = %q, want the standard library's errors`, got)
+	}
+	if got, ok := ix.Imports["http"]; ok {
+		t.Fatalf(`Imports["http"] = %q; net/http and github.com/acme/transport/http share the name, so it should be left out`, got)
 	}
 }
 

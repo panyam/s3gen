@@ -2,8 +2,16 @@
 package sub
 
 import (
+	"net/http"
+
 	"example.com/repo"
+	acmehttp "github.com/acme/transport/http"
 	"github.com/acme/widget"
+)
+
+var (
+	_ http.Handler
+	_ acmehttp.Client
 )
 
 // Thing wraps repo.Runner and a widget.Part.

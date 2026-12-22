@@ -62,7 +62,8 @@ type Index struct {
 	Packages []*Package
 
 	// Imports maps a package name to its import path, for each package the loaded code imports
-	// from outside the repository. It lets a link to core.ToolResult go to pkg.go.dev.
+	// from outside the repository, the standard library included. It lets a link to
+	// core.ToolResult or context.Context go to pkg.go.dev. A name two imports share is left out.
 	Imports map[string]string
 
 	byPath map[string]*Package
@@ -168,15 +169,25 @@ func Load(cfg Config) (*Index, error) {
 		}
 	}
 
+	// Two imports with one name, such as net/http and a vendor's transport/http, leave the name
+	// out: a link could go to either.
+	paths := map[string]map[string]bool{}
 	for i := range imports {
 		if ix.byPath[i] != nil || (rootMod != "" && strings.HasPrefix(i, rootMod)) {
 			continue
 		}
-		if !strings.Contains(strings.SplitN(i, "/", 2)[0], ".") {
-			continue // the standard library
-		}
 		if n := importName(i); token.IsIdentifier(n) {
-			ix.Imports[n] = i
+			if paths[n] == nil {
+				paths[n] = map[string]bool{}
+			}
+			paths[n][i] = true
+		}
+	}
+	for n, set := range paths {
+		if len(set) == 1 {
+			for i := range set {
+				ix.Imports[n] = i
+			}
 		}
 	}
 	return ix, nil
