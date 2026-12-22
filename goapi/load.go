@@ -1,0 +1,377 @@
+// Package goapi documents a repository's Go packages on an s3gen site. Load reads the source
+// with go/doc, HTML renders a package's API with an anchor per symbol, and Attach links each
+// inline code span in the built pages that names a symbol.
+//
+// The pages come from the checkout being built, so they document main rather than the last tag.
+package goapi
+
+import (
+	"fmt"
+	"go/ast"
+	"go/doc"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// DefaultSkip lists the directory names Load leaves out when it walks the whole repository.
+var DefaultSkip = []string{"internal", "testdata", "examples", "benchmarks", "docs", "scripts", "tests", "gen", "node_modules", "vendor"}
+
+// Config says which packages Load reads.
+type Config struct {
+	// Root is the repository root.
+	Root string
+
+	// Dirs lists package directories relative to Root, in the order a page shows them. Empty
+	// means every package under Root, except main packages and the Skip directories. A listed
+	// directory that doesn't hold a library package is an error.
+	Dirs []string
+
+	// Skip names directories to leave out of the walk. Nil means DefaultSkip.
+	Skip []string
+}
+
+// Index holds the loaded packages and every symbol they export.
+type Index struct {
+	Packages []*Package
+
+	// Imports maps a package name to its import path, for each package the loaded code imports
+	// from outside the repository. It lets a link to core.ToolResult go to pkg.go.dev.
+	Imports map[string]string
+
+	byPath map[string]*Package
+}
+
+// Package is one loaded Go package.
+type Package struct {
+	Name string // the package clause, such as "agent"
+	Path string // the import path
+	Dir  string // relative to Config.Root, "" for the root
+	Doc  *doc.Package
+
+	// Symbols lists every exported name, sorted: Name for a top-level symbol, Type.Member for a
+	// method, a struct field or an interface method.
+	Symbols []string
+
+	fset        *token.FileSet
+	constraints map[string]string // file name -> build label
+	symset      map[string]bool
+}
+
+// Load reads the packages Config names. Every file joins its package whatever its build
+// constraint, so a symbol defined once for darwin and once for the rest shows both
+// declarations, and Constraint labels each. A file marked //go:build ignore stays out.
+func Load(cfg Config) (*Index, error) {
+	root, err := filepath.Abs(cfg.Root)
+	if err != nil {
+		return nil, err
+	}
+	rootMod, _ := importPath(root, root)
+	ix := &Index{Imports: map[string]string{}, byPath: map[string]*Package{}}
+	imports := map[string]bool{}
+
+	add := func(dir string, explicit bool) error {
+		p, imps, err := loadDir(root, dir)
+		if err != nil {
+			return err
+		}
+		if p == nil {
+			if explicit {
+				return fmt.Errorf("goapi: %s holds no library package", dir)
+			}
+			return nil
+		}
+		ix.Packages = append(ix.Packages, p)
+		ix.byPath[p.Path] = p
+		for _, i := range imps {
+			imports[i] = true
+		}
+		return nil
+	}
+
+	if len(cfg.Dirs) > 0 {
+		for _, d := range cfg.Dirs {
+			if err := add(filepath.Join(root, d), true); err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		skip := map[string]bool{}
+		list := cfg.Skip
+		if list == nil {
+			list = DefaultSkip
+		}
+		for _, s := range list {
+			skip[s] = true
+		}
+		var walkErr error
+		_ = filepath.WalkDir(root, func(dir string, d os.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
+				return nil
+			}
+			n := d.Name()
+			if dir != root && (skip[n] || strings.HasPrefix(n, ".") || strings.HasPrefix(n, "_")) {
+				return filepath.SkipDir
+			}
+			if err := add(dir, false); err != nil {
+				walkErr = err
+				return filepath.SkipAll
+			}
+			return nil
+		})
+		if walkErr != nil {
+			return nil, walkErr
+		}
+		sort.Slice(ix.Packages, func(i, j int) bool { return ix.Packages[i].Path < ix.Packages[j].Path })
+	}
+
+	for i := range imports {
+		if ix.byPath[i] != nil || (rootMod != "" && strings.HasPrefix(i, rootMod)) {
+			continue
+		}
+		if !strings.Contains(strings.SplitN(i, "/", 2)[0], ".") {
+			continue // the standard library
+		}
+		if n := importName(i); token.IsIdentifier(n) {
+			ix.Imports[n] = i
+		}
+	}
+	return ix, nil
+}
+
+// Package returns the loaded package with that import path, or nil.
+func (ix *Index) Package(path string) *Package { return ix.byPath[path] }
+
+// Has reports whether the package exports sym, written as Name or Type.Member.
+func (p *Package) Has(sym string) bool { return p.symset[sym] }
+
+// Constraint returns the build label of the file that holds pos: its //go:build expression, or
+// the GOOS and GOARCH its name implies, such as "darwin" for defaults_darwin.go. It is empty for
+// a file every build includes.
+func (p *Package) Constraint(pos token.Pos) string {
+	return p.constraints[p.fset.Position(pos).Filename]
+}
+
+var buildLine = regexp.MustCompile(`(?m)^//go:build (.+)$`)
+
+func loadDir(root, dir string) (*Package, []string, error) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	fset := token.NewFileSet()
+	type parsed struct {
+		f          *ast.File
+		path, cons string
+	}
+	var all []parsed
+	for _, e := range ents {
+		n := e.Name()
+		if e.IsDir() || !strings.HasSuffix(n, ".go") || strings.HasSuffix(n, "_test.go") {
+			continue
+		}
+		path := filepath.Join(dir, n)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		f, err := parser.ParseFile(fset, path, data, parser.ParseComments)
+		if err != nil {
+			return nil, nil, err
+		}
+		cons := ""
+		if m := buildLine.FindSubmatch(data[:min(len(data), int(fset.Position(f.Package).Offset))]); m != nil {
+			cons = strings.TrimSpace(string(m[1]))
+		} else {
+			cons = nameConstraint(n)
+		}
+		if cons == "ignore" {
+			continue
+		}
+		all = append(all, parsed{f, path, cons})
+	}
+	// The package is the most common package clause that isn't main.
+	count := map[string]int{}
+	for _, p := range all {
+		if n := p.f.Name.Name; n != "main" {
+			count[n]++
+		}
+	}
+	name := ""
+	for n, c := range count {
+		if c > count[name] || (c == count[name] && n < name) {
+			name = n
+		}
+	}
+	if name == "" {
+		return nil, nil, nil
+	}
+	ip, ok := importPath(root, dir)
+	if !ok {
+		return nil, nil, nil
+	}
+	p := &Package{Name: name, Path: ip, fset: fset, constraints: map[string]string{}, symset: map[string]bool{}}
+	if rel, _ := filepath.Rel(root, dir); rel != "." {
+		p.Dir = filepath.ToSlash(rel)
+	}
+	var files []*ast.File
+	var imps []string
+	for _, f := range all {
+		if f.f.Name.Name != name {
+			continue
+		}
+		files = append(files, f.f)
+		if f.cons != "" {
+			p.constraints[f.path] = f.cons
+		}
+		for _, im := range f.f.Imports {
+			s, _ := strconv.Unquote(im.Path.Value)
+			imps = append(imps, s)
+		}
+	}
+	if p.Doc, err = doc.NewFromFiles(fset, files, ip); err != nil {
+		return nil, nil, err
+	}
+	p.Symbols = symbols(p.Doc)
+	for _, s := range p.Symbols {
+		p.symset[s] = true
+	}
+	return p, imps, nil
+}
+
+var (
+	knownOS   = strings.Fields("aix android darwin dragonfly freebsd hurd illumos ios js linux netbsd openbsd plan9 solaris wasip1 windows zos")
+	knownArch = strings.Fields("386 amd64 arm arm64 loong64 mips mips64 mips64le mipsle ppc64 ppc64le riscv64 s390x wasm")
+)
+
+// nameConstraint returns the GOOS and GOARCH a file name implies: "darwin" for x_darwin.go,
+// "js && wasm" for x_js_wasm.go.
+func nameConstraint(file string) string {
+	parts := strings.Split(strings.TrimSuffix(file, ".go"), "_")
+	if len(parts) < 2 {
+		return ""
+	}
+	is := func(s string, set []string) bool {
+		for _, x := range set {
+			if x == s {
+				return true
+			}
+		}
+		return false
+	}
+	last := parts[len(parts)-1]
+	if len(parts) >= 3 && is(parts[len(parts)-2], knownOS) && is(last, knownArch) {
+		return parts[len(parts)-2] + " && " + last
+	}
+	if is(last, knownOS) || is(last, knownArch) {
+		return last
+	}
+	return ""
+}
+
+// importPath builds dir's import path from the nearest go.mod at or above it, inside root.
+func importPath(root, dir string) (string, bool) {
+	for d := dir; strings.HasPrefix(d, root); d = filepath.Dir(d) {
+		if b, err := os.ReadFile(filepath.Join(d, "go.mod")); err == nil {
+			for _, line := range strings.Split(string(b), "\n") {
+				if f := strings.Fields(line); len(f) == 2 && f[0] == "module" {
+					rel, _ := filepath.Rel(d, dir)
+					if rel == "." {
+						return f[1], true
+					}
+					return f[1] + "/" + filepath.ToSlash(rel), true
+				}
+			}
+		}
+		if d == root {
+			break
+		}
+	}
+	return "", false
+}
+
+// importName guesses a package's name from its import path: the last element, skipping a
+// major-version suffix and a go- prefix or -go suffix.
+func importName(ip string) string {
+	parts := strings.Split(ip, "/")
+	last := parts[len(parts)-1]
+	if len(parts) > 1 && len(last) > 1 && last[0] == 'v' && strings.Trim(last[1:], "0123456789") == "" {
+		last = parts[len(parts)-2]
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(last, "go-"), "-go")
+}
+
+func symbols(p *doc.Package) []string {
+	seen := map[string]bool{}
+	var s []string
+	add := func(n string) {
+		if !seen[n] {
+			seen[n] = true
+			s = append(s, n)
+		}
+	}
+	values := func(vs []*doc.Value) {
+		for _, v := range vs {
+			for _, n := range v.Names {
+				if ast.IsExported(n) {
+					add(n)
+				}
+			}
+		}
+	}
+	values(p.Consts)
+	values(p.Vars)
+	for _, f := range p.Funcs {
+		add(f.Name)
+	}
+	for _, t := range p.Types {
+		add(t.Name)
+		values(t.Consts)
+		values(t.Vars)
+		for _, f := range t.Funcs {
+			add(f.Name)
+		}
+		for _, m := range t.Methods {
+			add(t.Name + "." + m.Name)
+		}
+		for _, m := range members(t) {
+			add(t.Name + "." + m)
+		}
+	}
+	sort.Strings(s)
+	return s
+}
+
+// members lists a type's exported struct fields and interface methods.
+func members(t *doc.Type) []string {
+	var out []string
+	for _, spec := range t.Decl.Specs {
+		ts, ok := spec.(*ast.TypeSpec)
+		if !ok {
+			continue
+		}
+		var list *ast.FieldList
+		switch x := ts.Type.(type) {
+		case *ast.StructType:
+			list = x.Fields
+		case *ast.InterfaceType:
+			list = x.Methods
+		}
+		if list == nil {
+			continue
+		}
+		for _, f := range list.List {
+			for _, n := range f.Names {
+				if n.IsExported() {
+					out = append(out, n.Name)
+				}
+			}
+		}
+	}
+	return out
+}
