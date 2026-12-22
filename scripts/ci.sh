@@ -43,6 +43,7 @@ step() {
 
 group_build() {
   step check-workflows scripts/local-ci check-workflows
+  step check-binaries scripts/local-ci check-binaries
   step deps go get .
   step build go build -v ./...
   step test go test
