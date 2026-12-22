@@ -25,8 +25,11 @@ func TestLoadWalksLibraryPackages(t *testing.T) {
 	if want := []string{"example.com/repo", "example.com/repo/sub"}; !reflect.DeepEqual(paths, want) {
 		t.Fatalf("packages = %v, want %v (cmd/tool is main, internal/x is skipped)", paths, want)
 	}
-	if got := ix.Imports["widget"]; got != "github.com/acme/widget" {
-		t.Fatalf(`Imports["widget"] = %q, want the external import path`, got)
+	if got := ix.Imports["widgetkit"]; got != "github.com/acme/widget" {
+		t.Fatalf(`Imports["widgetkit"] = %q; go list names github.com/acme/widget's package widgetkit`, got)
+	}
+	if got, ok := ix.Imports["widget"]; ok {
+		t.Fatalf(`Imports["widget"] = %q; the path's last element is not the package's name`, got)
 	}
 	if got := ix.Imports["errors"]; got != "errors" {
 		t.Fatalf(`Imports["errors"] = %q, want the standard library's errors`, got)
@@ -88,4 +91,24 @@ func funcNamed(p *doc.Package, name string) *doc.Func {
 		}
 	}
 	return nil
+}
+
+func TestImportURLPinsTheBuildVersion(t *testing.T) {
+	ix := loadFixture(t)
+	for _, c := range []struct{ name, sym, want string }{
+		{"widgetkit", "Part", "https://pkg.go.dev/github.com/acme/widget@v1.2.3#Part"},
+		{"errors", "New", "https://pkg.go.dev/errors@go1.27.5#New"},
+	} {
+		if got, ok := ix.ImportURL(c.name, c.sym); !ok || got != c.want {
+			t.Errorf("ImportURL(%s, %s) = %q, want %q", c.name, c.sym, got, c.want)
+		}
+	}
+}
+
+func TestLoadGuessesImportNamesWhenGoListCannotRun(t *testing.T) {
+	t.Setenv("PATH", "")
+	ix := loadFixture(t)
+	if got := ix.Imports["widget"]; got != "github.com/acme/widget" {
+		t.Fatalf(`Imports["widget"] = %q; without go on PATH, Load should guess the name from the path`, got)
+	}
 }

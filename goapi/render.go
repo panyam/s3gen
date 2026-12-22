@@ -223,7 +223,7 @@ func (lk *docLinker) url(l *comment.DocLink) string {
 	if l.ImportPath != "" && l.ImportPath != lk.p.Path {
 		target = lk.ix.byPath[l.ImportPath]
 		if target == nil {
-			return "https://pkg.go.dev/" + l.ImportPath + "#" + sym
+			return lk.ix.pkgGoDev(l.ImportPath, sym)
 		}
 	}
 	return lk.ix.URL(target, sym)

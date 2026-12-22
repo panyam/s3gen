@@ -69,7 +69,7 @@ func TestHTMLLinksNamesInDocComments(t *testing.T) {
 	if !strings.Contains(sub, `<a href="/api/root/#Runner">repo.Runner</a>`) {
 		t.Error("sub's doc should link repo.Runner to the root package's page")
 	}
-	if strings.Contains(sub, `widget.Part</a>`) {
+	if strings.Contains(sub, `widgetkit.Part</a>`) {
 		t.Error("a name in a package outside the index should stay text")
 	}
 }

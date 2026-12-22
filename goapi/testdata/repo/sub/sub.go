@@ -14,10 +14,10 @@ var (
 	_ acmehttp.Client
 )
 
-// Thing wraps repo.Runner and a widget.Part.
+// Thing wraps repo.Runner and a widgetkit.Part.
 type Thing struct {
 	R *repo.Runner
-	P widget.Part
+	P widgetkit.Part
 }
 
 // Config configures a Thing.

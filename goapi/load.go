@@ -12,6 +12,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -64,7 +65,14 @@ type Index struct {
 	// Imports maps a package name to its import path, for each package the loaded code imports
 	// from outside the repository, the standard library included. It lets a link to
 	// core.ToolResult or context.Context go to pkg.go.dev. A name two imports share is left out.
+	// The name is the package clause that go list reports, or a guess from the path when go list
+	// can't run.
 	Imports map[string]string
+
+	// Versions maps an import path to the version the loaded modules build against: the
+	// require line of its module, or the toolchain for the standard library. ImportURL pins a
+	// pkg.go.dev link to it.
+	Versions map[string]string
 
 	byPath map[string]*Package
 	base   string
@@ -101,7 +109,7 @@ func Load(cfg Config) (*Index, error) {
 		return nil, err
 	}
 	rootMod, _ := importPath(root, root)
-	ix := &Index{Imports: map[string]string{}, byPath: map[string]*Package{}, base: cfg.Base, layout: cfg.Layout, complete: len(cfg.Dirs) == 0}
+	ix := &Index{Imports: map[string]string{}, Versions: map[string]string{}, byPath: map[string]*Package{}, base: cfg.Base, layout: cfg.Layout, complete: len(cfg.Dirs) == 0}
 	imports := map[string]bool{}
 
 	add := func(dir string, explicit bool) error {
@@ -169,6 +177,7 @@ func Load(cfg Config) (*Index, error) {
 		}
 	}
 
+	mods := moduleInfo(root, ix.Packages)
 	// Two imports with one name, such as net/http and a vendor's transport/http, leave the name
 	// out: a link could go to either.
 	paths := map[string]map[string]bool{}
@@ -176,18 +185,27 @@ func Load(cfg Config) (*Index, error) {
 		if ix.byPath[i] != nil || (rootMod != "" && strings.HasPrefix(i, rootMod)) {
 			continue
 		}
-		if n := importName(i); token.IsIdentifier(n) {
-			if paths[n] == nil {
-				paths[n] = map[string]bool{}
-			}
-			paths[n][i] = true
+		if v := mods.version(i); v != "" {
+			ix.Versions[i] = v
 		}
+		n := mods.names[i]
+		if n == "" {
+			n = importName(i)
+		}
+		if !token.IsIdentifier(n) {
+			continue
+		}
+		if paths[n] == nil {
+			paths[n] = map[string]bool{}
+		}
+		paths[n][i] = true
 	}
 	for n, set := range paths {
-		if len(set) == 1 {
-			for i := range set {
-				ix.Imports[n] = i
-			}
+		if len(set) != 1 {
+			continue
+		}
+		for i := range set {
+			ix.Imports[n] = i
 		}
 	}
 	return ix, nil
@@ -195,6 +213,23 @@ func Load(cfg Config) (*Index, error) {
 
 // Package returns the loaded package with that import path, or nil.
 func (ix *Index) Package(path string) *Package { return ix.byPath[path] }
+
+// ImportURL returns the pkg.go.dev link to sym in the imported package with that name, pinned to
+// the version in Versions when there is one. ok is false for a name Imports doesn't hold.
+func (ix *Index) ImportURL(name, sym string) (url string, ok bool) {
+	path, ok := ix.Imports[name]
+	if !ok {
+		return "", false
+	}
+	return ix.pkgGoDev(path, sym), true
+}
+
+func (ix *Index) pkgGoDev(path, sym string) string {
+	if v := ix.Versions[path]; v != "" {
+		path += "@" + v
+	}
+	return "https://pkg.go.dev/" + path + "#" + sym
+}
 
 // Has reports whether the package exports sym, written as Name or Type.Member.
 func (p *Package) Has(sym string) bool { return p.symset[sym] }
@@ -423,4 +458,103 @@ func members(t *doc.Type) []string {
 		}
 	}
 	return out
+}
+
+// modules holds what the loaded packages' go.mod files and go list say about their imports.
+type modules struct {
+	names     map[string]string // import path -> package clause, from go list
+	requires  map[string]string // module path -> required version
+	toolchain string            // such as go1.27.5, for the standard library
+}
+
+// version returns the version an import path builds against: its module's require line, or the
+// toolchain for a standard library path (one whose first element has no dot).
+func (m modules) version(path string) string {
+	if !strings.Contains(strings.SplitN(path, "/", 2)[0], ".") {
+		return m.toolchain
+	}
+	best, v := "", ""
+	for mod, ver := range m.requires {
+		if (path == mod || strings.HasPrefix(path, mod+"/")) && len(mod) > len(best) {
+			best, v = mod, ver
+		}
+	}
+	return v
+}
+
+// moduleInfo reads the go.mod of each module that holds a loaded package, and runs go list in
+// each one for the real package names of everything its packages import. go list runs offline
+// (GOPROXY=off, -e), so a module that isn't downloaded yet only loses its names, and the caller
+// falls back to guessing them from the path.
+func moduleInfo(root string, pkgs []*Package) modules {
+	m := modules{names: map[string]string{}, requires: map[string]string{}}
+	byMod := map[string][]string{} // module dir -> package dirs in it, relative to the module
+	var order []string
+	for _, p := range pkgs {
+		dir := filepath.Join(root, filepath.FromSlash(p.Dir))
+		mod := dir
+		for !fileExists(filepath.Join(mod, "go.mod")) && mod != root && strings.HasPrefix(mod, root) {
+			mod = filepath.Dir(mod)
+		}
+		rel, _ := filepath.Rel(mod, dir)
+		if _, seen := byMod[mod]; !seen {
+			order = append(order, mod)
+		}
+		byMod[mod] = append(byMod[mod], "./"+filepath.ToSlash(rel))
+	}
+	sort.SliceStable(order, func(i, j int) bool { return len(order[i]) < len(order[j]) }) // the root's requires win
+	for _, mod := range order {
+		readGoMod(filepath.Join(mod, "go.mod"), &m)
+		cmd := exec.Command("go", append([]string{"list", "-e", "-deps", "-f", "{{.ImportPath}} {{.Name}}"}, byMod[mod]...)...)
+		cmd.Dir = mod
+		cmd.Env = append(os.Environ(), "GOPROXY=off", "GOFLAGS=-mod=readonly", "GOWORK=off")
+		out, err := cmd.Output()
+		if err != nil && len(out) == 0 {
+			continue
+		}
+		for _, line := range strings.Split(string(out), "\n") {
+			if f := strings.Fields(line); len(f) == 2 {
+				if _, ok := m.names[f[0]]; !ok {
+					m.names[f[0]] = f[1]
+				}
+			}
+		}
+	}
+	return m
+}
+
+func readGoMod(path string, m *modules) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	inRequire := false
+	for _, line := range strings.Split(string(b), "\n") {
+		if i := strings.Index(line, "//"); i >= 0 {
+			line = line[:i]
+		}
+		f := strings.Fields(line)
+		switch {
+		case len(f) == 0:
+		case f[0] == "toolchain" && len(f) == 2 && m.toolchain == "":
+			m.toolchain = f[1]
+		case f[0] == "require" && len(f) == 2 && f[1] == "(":
+			inRequire = true
+		case inRequire && f[0] == ")":
+			inRequire = false
+		case inRequire && len(f) >= 2:
+			if _, ok := m.requires[f[0]]; !ok {
+				m.requires[f[0]] = f[1]
+			}
+		case f[0] == "require" && len(f) >= 3:
+			if _, ok := m.requires[f[1]]; !ok {
+				m.requires[f[1]] = f[2]
+			}
+		}
+	}
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
