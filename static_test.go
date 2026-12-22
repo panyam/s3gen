@@ -1,8 +1,10 @@
 package s3gen
 
 import (
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -93,5 +95,36 @@ func TestCopyStaticNeverDeletesItsSource(t *testing.T) {
 		if got := readFile(t, filepath.Join(static, "keep.css")); got != "x" {
 			t.Fatalf("OutputDir %q: source file changed: %q", out, got)
 		}
+	}
+}
+
+// A folder given without its URL path leaves StaticFolders one entry short.
+// The dev server must still serve the built pages, not panic on the first
+// request.
+func TestHandlerServesWithAnOddStaticFolderList(t *testing.T) {
+	out := t.TempDir()
+	writeFile(t, filepath.Join(out, "index.html"), "home")
+	site := &Site{OutputDir: out, StaticFolders: []string{"./static"}}
+
+	rec := httptest.NewRecorder()
+	site.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "home") {
+		t.Fatalf("GET / = %d %q, want 200 with the page", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCopyStaticReportsAnOddStaticFolderList(t *testing.T) {
+	root := t.TempDir()
+	assets := filepath.Join(root, "assets")
+	writeFile(t, filepath.Join(assets, "a.css"), "a")
+	out := filepath.Join(root, "out")
+	site := &Site{OutputDir: out, StaticFolders: []string{"/assets/", assets, "./stray"}}
+
+	err := site.CopyStatic()
+	if err == nil || !strings.Contains(err.Error(), "./stray") {
+		t.Fatalf("CopyStatic = %v, want an error naming the stray entry", err)
+	}
+	if got := readFile(t, filepath.Join(out, "assets", "a.css")); got != "a" {
+		t.Fatalf("the valid pair should still copy, got %q", got)
 	}
 }

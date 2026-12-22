@@ -243,8 +243,12 @@ func (s *Site) Handler() http.Handler {
 		s.mux = http.NewServeMux()
 
 		// Setup local/static paths
-		for i := 0; i < len(s.StaticFolders); i += 2 {
-			path, folder := s.StaticFolders[i], s.StaticFolders[i+1]
+		pairs, err := s.staticPairs()
+		if err != nil {
+			log.Printf("s3gen: %v", err)
+		}
+		for _, p := range pairs {
+			path, folder := p[0], p[1]
 			log.Printf("Adding static route: %s -> %s", path, folder)
 			s.mux.Handle(path, http.StripPrefix(path, http.FileServer(http.Dir(folder))))
 			// s.filesRouter.PathPrefix(path).Handler(http.StripPrefix(path, http.FileServer(http.Dir(folder))))
