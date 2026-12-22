@@ -110,3 +110,14 @@ func TestAttachLinksPagesAtTheEndOfABuild(t *testing.T) {
 		t.Fatalf("report = %+v, want 1 link and sub.Gone stale on guide/index.html", *rep)
 	}
 }
+
+func TestLinkHTMLTrustsAMissingMemberOnlyWhenEveryPackageIsLoaded(t *testing.T) {
+	ix, err := Load(Config{Root: "testdata/repo", Dirs: []string{"."}, Base: "/api/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rep := ix.LinkHTML("<p><code>Runner.Gone</code> <code>repo.Gone</code></p>", "p.html", LinkOptions{})
+	if len(rep.Stale) != 1 || rep.Stale[0].Name != "repo.Gone" {
+		t.Fatalf("stale = %+v; with a list of Dirs, Runner.Gone may name an undocumented package's Runner, but repo.Gone is a claim about a loaded package", rep.Stale)
+	}
+}

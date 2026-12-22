@@ -64,5 +64,5 @@ more. `RenderOptions.Guides` maps `"pkg.Symbol"` to a guide page, and the entry 
 
 `Attach` leaves code in `<pre>`, in a link and in a heading unlinked. A qualified name or `Type.Member`
 whose package or type is loaded but whose symbol isn't is stale, usually from a rename. The
-returned `*Report` lists it, and so do the build's errors. `LinkOptions.Ignore` skips a page, such
+returned `*Report` lists it, and so do the build's errors. `Type.Member` counts only when `Load` walked the whole repo, since with `Dirs` the name may belong to an undocumented package. `LinkOptions.Ignore` skips a page, such
 as a roadmap that cites old names on purpose.

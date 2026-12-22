@@ -31,6 +31,8 @@ type Report struct {
 
 // Stale is a name the docs use that the code no longer has: a qualified name whose package is
 // loaded, or Type.Member whose type is loaded, that doesn't resolve. A rename usually causes it.
+// Type.Member counts only when Load walked the whole repository, since with a list of Dirs the
+// name may belong to an undocumented package's type of the same name.
 type Stale struct {
 	Page, Name string
 }
@@ -140,7 +142,7 @@ func (ix *Index) LinkHTML(src, page string, opt LinkOptions) (string, Report) {
 			}
 		}
 		if len(hits) == 0 {
-			if typeKnown {
+			if typeKnown && ix.complete {
 				rep.Stale = append(rep.Stale, Stale{page, text})
 			}
 			return ""

@@ -68,6 +68,11 @@ type Index struct {
 	byPath map[string]*Package
 	base   string
 	layout Layout
+
+	// complete is true when Load walked the whole repository rather than a list of Dirs. Only
+	// then does a type's missing member prove a name stale: with a list, the name may belong to
+	// an undocumented package's type of the same name.
+	complete bool
 }
 
 // Package is one loaded Go package.
@@ -95,7 +100,7 @@ func Load(cfg Config) (*Index, error) {
 		return nil, err
 	}
 	rootMod, _ := importPath(root, root)
-	ix := &Index{Imports: map[string]string{}, byPath: map[string]*Package{}, base: cfg.Base, layout: cfg.Layout}
+	ix := &Index{Imports: map[string]string{}, byPath: map[string]*Package{}, base: cfg.Base, layout: cfg.Layout, complete: len(cfg.Dirs) == 0}
 	imports := map[string]bool{}
 
 	add := func(dir string, explicit bool) error {
