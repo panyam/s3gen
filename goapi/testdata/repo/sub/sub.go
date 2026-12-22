@@ -2,14 +2,22 @@
 package sub
 
 import (
+	"net/http"
+
 	"example.com/repo"
+	acmehttp "github.com/acme/transport/http"
 	"github.com/acme/widget"
 )
 
-// Thing wraps repo.Runner and a widget.Part.
+var (
+	_ http.Handler
+	_ acmehttp.Client
+)
+
+// Thing wraps repo.Runner and a widgetkit.Part.
 type Thing struct {
 	R *repo.Runner
-	P widget.Part
+	P widgetkit.Part
 }
 
 // Config configures a Thing.

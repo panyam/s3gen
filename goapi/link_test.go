@@ -21,12 +21,12 @@ func linkIndex(t *testing.T) *Index {
 func TestLinkHTMLResolvesEachShape(t *testing.T) {
 	ix := linkIndex(t)
 	for in, href := range map[string]string{
-		"<code>Runner</code>":       "/api/root/#Runner",
-		"<code>repo.Runner</code>":  "/api/root/#Runner",
-		"<code>Runner.Steps</code>": "/api/root/#Runner.Steps",
-		"<code>NewRunner()</code>":  "/api/root/#NewRunner",
-		"<code>sub.Thing</code>":    "/api/sub/#Thing",
-		"<code>widget.Part</code>":  "https://pkg.go.dev/github.com/acme/widget#Part",
+		"<code>Runner</code>":         "/api/root/#Runner",
+		"<code>repo.Runner</code>":    "/api/root/#Runner",
+		"<code>Runner.Steps</code>":   "/api/root/#Runner.Steps",
+		"<code>NewRunner()</code>":    "/api/root/#NewRunner",
+		"<code>sub.Thing</code>":      "/api/sub/#Thing",
+		"<code>widgetkit.Part</code>": "https://pkg.go.dev/github.com/acme/widget@v1.2.3#Part",
 	} {
 		out, rep := ix.LinkHTML("<p>"+in+"</p>", "p.html", LinkOptions{})
 		if want := `<a class="apilink" href="` + href + `">` + in + `</a>`; !strings.Contains(out, want) || rep.Linked != 1 {

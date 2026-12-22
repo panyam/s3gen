@@ -126,8 +126,8 @@ func (ix *Index) LinkHTML(src, page string, opt LinkOptions) (string, Report) {
 				rep.Stale = append(rep.Stale, Stale{page, text})
 				return ""
 			}
-			if ip, ok := ix.Imports[qual]; ok {
-				return "https://pkg.go.dev/" + ip + "#" + sym
+			if url, ok := ix.ImportURL(qual, sym); ok {
+				return url
 			}
 			return ""
 		}

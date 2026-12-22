@@ -58,7 +58,7 @@ more. `RenderOptions.Guides` maps `"pkg.Symbol"` to a guide page, and the entry 
 |---|---|
 | `Provider` | the one loaded package that exports it |
 | `think.Consensus` | the loaded package with that name |
-| `core.ToolResult` | pkg.go.dev, for a package the code imports |
+| `core.ToolResult`, `context.Context` | pkg.go.dev, for a package the code imports; not when two imports share the name |
 | `Runner.RunTurn` | the method, field or interface method |
 | `Message`, in two packages | the page's `data-go-package`, then `LinkOptions.Prefer` |
 
