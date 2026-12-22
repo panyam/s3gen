@@ -22,8 +22,9 @@ func (s *Site) CopyStatic() error {
 	if s.OutputDir == "" {
 		return fmt.Errorf("CopyStatic needs an OutputDir")
 	}
-	for i := 0; i+1 < len(s.StaticFolders); i += 2 {
-		urlPath, folder := s.StaticFolders[i], s.StaticFolders[i+1]
+	pairs, pairErr := s.staticPairs()
+	for _, p := range pairs {
+		urlPath, folder := p[0], p[1]
 		info, err := os.Stat(folder)
 		if os.IsNotExist(err) {
 			continue
@@ -48,7 +49,7 @@ func (s *Site) CopyStatic() error {
 			return fmt.Errorf("copying static folder %s to %s: %w", folder, dest, err)
 		}
 	}
-	return nil
+	return pairErr
 }
 
 // inside reports whether path is dir or somewhere under it, comparing absolute paths.
@@ -98,4 +99,18 @@ func copyFile(src, dest string) error {
 		return err
 	}
 	return out.Close()
+}
+
+// staticPairs returns StaticFolders as (URL path, folder) pairs. An odd-length
+// list leaves its last entry without a partner, often a folder given with no
+// URL path. staticPairs drops that entry and reports it.
+func (s *Site) staticPairs() ([][2]string, error) {
+	var pairs [][2]string
+	for i := 0; i+1 < len(s.StaticFolders); i += 2 {
+		pairs = append(pairs, [2]string{s.StaticFolders[i], s.StaticFolders[i+1]})
+	}
+	if len(s.StaticFolders)%2 == 1 {
+		return pairs, fmt.Errorf("StaticFolders holds (URL path, folder) pairs, and %q has no partner", s.StaticFolders[len(s.StaticFolders)-1])
+	}
+	return pairs, nil
 }
