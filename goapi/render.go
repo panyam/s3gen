@@ -127,7 +127,7 @@ func (ix *Index) HTML(path string, opt RenderOptions) (string, error) {
 		w(`%s%s%s`, decl(f.Decl), docHTML(f.Doc, sym), guide(sym))
 	}
 
-	w(`<section class="apiref">`)
+	w(`<section class="apiref" data-go-package="%s">`, html.EscapeString(p.Path))
 	if ix.layout == SinglePage {
 		w(`<%s id="%s">%s</%s>`, top, html.EscapeString(p.Name), html.EscapeString(p.Name), top)
 	}

@@ -24,3 +24,6 @@ type Stepper interface {
 	// Step takes one step.
 	Step() error
 }
+
+// Config configures a Runner.
+type Config struct{}

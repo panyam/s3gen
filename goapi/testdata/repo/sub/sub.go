@@ -11,3 +11,6 @@ type Thing struct {
 	R *repo.Runner
 	P widget.Part
 }
+
+// Config configures a Thing.
+type Config struct{}
