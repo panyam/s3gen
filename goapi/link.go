@@ -14,7 +14,7 @@ import (
 // LinkOptions adjusts LinkHTML.
 type LinkOptions struct {
 	// Prefer orders import paths for a name that several packages export, after the page's own
-	// package. A name none of them exports stays text, and the Report lists it as ambiguous.
+	// package. LinkHTML leaves a name none of them exports unlinked, and the Report lists it as ambiguous.
 	Prefer []string
 
 	// Ignore lists page paths, relative to the output folder, that LinkDir leaves alone, such

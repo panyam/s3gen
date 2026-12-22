@@ -88,7 +88,7 @@ type Package struct {
 
 // Load reads the packages Config names. Every file joins its package whatever its build
 // constraint, so a symbol defined once for darwin and once for the rest shows both
-// declarations, and Constraint labels each. A file marked //go:build ignore stays out.
+// declarations, and Constraint labels each. Load skips a file marked //go:build ignore.
 func Load(cfg Config) (*Index, error) {
 	root, err := filepath.Abs(cfg.Root)
 	if err != nil {

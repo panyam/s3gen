@@ -31,7 +31,7 @@ flowchart LR
 
 Every file joins its package whatever its build constraint. A symbol defined in `x_darwin.go`
 and in a `//go:build !darwin` file shows both declarations under one anchor, labelled
-`build: darwin` and `build: !darwin`. A `//go:build ignore` file stays out.
+`build: darwin` and `build: !darwin`. Load skips a `//go:build ignore` file.
 
 ## Anchors
 
@@ -62,7 +62,7 @@ more. `RenderOptions.Guides` maps `"pkg.Symbol"` to a guide page, and the entry 
 | `Runner.RunTurn` | the method, field or interface method |
 | `Message`, in two packages | the page's `data-go-package`, then `LinkOptions.Prefer` |
 
-Code in `<pre>`, in a link and in a heading stays as it is. A qualified name or `Type.Member`
+`Attach` leaves code in `<pre>`, in a link and in a heading unlinked. A qualified name or `Type.Member`
 whose package or type is loaded but whose symbol isn't is stale, usually from a rename. The
 returned `*Report` lists it, and so do the build's errors. `LinkOptions.Ignore` skips a page, such
 as a roadmap that cites old names on purpose.

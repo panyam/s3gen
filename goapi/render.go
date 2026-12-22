@@ -169,7 +169,7 @@ func (ix *Index) HTML(path string, opt RenderOptions) (string, error) {
 
 var preBlock = regexp.MustCompile(`(?s)<pre>.*?</pre>`)
 
-// oneBlock keeps html in one raw-HTML block of markdown, which ends at the first blank line:
+// oneBlock makes html one raw-HTML block of markdown. Markdown ends such a block at a blank line, so
 // newlines inside <pre> become &#10;, and the rest become spaces.
 func oneBlock(s string) string {
 	s = preBlock.ReplaceAllStringFunc(s, func(pre string) string { return strings.ReplaceAll(pre, "\n", "&#10;") })
@@ -182,7 +182,7 @@ func oneBlock(s string) string {
 //	Type.Member   a method or field of a type in this package
 //	pkg.Name      a symbol of a loaded package whose name no other loaded package has
 //	Name          a symbol of this package that is CamelCase, or a type of five letters or more,
-//	              so plain English words such as Run or Close stay text
+//	              so plain English words such as Run or Close don't become links
 //
 // It links the first match of each name in a comment, and never the symbol the comment
 // documents.
