@@ -151,6 +151,7 @@ For detailed documentation, see the `/docs` directory:
 | [07-co-located-assets.md](docs/07-co-located-assets.md) | Images and files next to content |
 | [08-transform-rules.md](docs/08-transform-rules.md) | CSS minification, SCSS, TypeScript |
 | [09-generators-and-hooks.md](docs/09-generators-and-hooks.md) | Sitemap, RSS, custom generators |
+| [10-go-api-pages.md](docs/10-go-api-pages.md) | Go API pages from source, and links to them |
 
 ## Architecture Overview
 
