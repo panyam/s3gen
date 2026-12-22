@@ -34,7 +34,28 @@ type Config struct {
 
 	// Skip names directories to leave out of the walk. Nil means DefaultSkip.
 	Skip []string
+
+	// Base is the site URL of the API pages, such as "/chakra/api/". With PagePerPackage each
+	// package's page sits under it; with SinglePage it is the one page.
+	Base string
+
+	// Layout says whether each package gets its own page or all share one.
+	Layout Layout
 }
+
+// Layout places the packages on pages, and so sets each symbol's anchor.
+type Layout int
+
+const (
+	// PagePerPackage gives each package a page at Base plus its directory, with "-" for "/"
+	// and "root" for the repository root. A symbol's anchor is its name: Runner, Runner.Run.
+	PagePerPackage Layout = iota
+
+	// SinglePage puts every package on the page at Base, in a section named for the package.
+	// A symbol's anchor is prefixed with the package name: repo-Runner, repo-Runner-Run.
+	// Two loaded packages with one name are an error.
+	SinglePage
+)
 
 // Index holds the loaded packages and every symbol they export.
 type Index struct {
@@ -45,6 +66,8 @@ type Index struct {
 	Imports map[string]string
 
 	byPath map[string]*Package
+	base   string
+	layout Layout
 }
 
 // Package is one loaded Go package.
@@ -72,7 +95,7 @@ func Load(cfg Config) (*Index, error) {
 		return nil, err
 	}
 	rootMod, _ := importPath(root, root)
-	ix := &Index{Imports: map[string]string{}, byPath: map[string]*Package{}}
+	ix := &Index{Imports: map[string]string{}, byPath: map[string]*Package{}, base: cfg.Base, layout: cfg.Layout}
 	imports := map[string]bool{}
 
 	add := func(dir string, explicit bool) error {
@@ -128,6 +151,16 @@ func Load(cfg Config) (*Index, error) {
 			return nil, walkErr
 		}
 		sort.Slice(ix.Packages, func(i, j int) bool { return ix.Packages[i].Path < ix.Packages[j].Path })
+	}
+
+	if cfg.Layout == SinglePage {
+		names := map[string]string{}
+		for _, p := range ix.Packages {
+			if other, ok := names[p.Name]; ok {
+				return nil, fmt.Errorf("goapi: %s and %s are both package %s, so SinglePage anchors would collide", other, p.Path, p.Name)
+			}
+			names[p.Name] = p.Path
+		}
 	}
 
 	for i := range imports {
